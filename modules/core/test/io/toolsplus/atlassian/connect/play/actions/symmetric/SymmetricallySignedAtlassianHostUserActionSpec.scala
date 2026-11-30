@@ -1,7 +1,7 @@
 package io.toolsplus.atlassian.connect.play.actions.symmetric
 
 import io.toolsplus.atlassian.connect.play.TestSpec
-import io.toolsplus.atlassian.connect.play.actions.{JwtActionRefiner, JwtRequest, symmetric}
+import io.toolsplus.atlassian.connect.play.actions.{BodyProbe, JwtActionRefiner, JwtRequest, symmetric}
 import io.toolsplus.atlassian.connect.play.api.models.DefaultAtlassianHostUser
 import io.toolsplus.atlassian.connect.play.api.models.Predefined.ClientKey
 import io.toolsplus.atlassian.connect.play.api.repositories.AtlassianHostRepository
@@ -13,9 +13,11 @@ import org.scalacheck.Gen.alphaStr
 import org.scalacheck.Shrink
 import org.scalatest.EitherValues
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
-import play.api.http.Status.UNAUTHORIZED
-import play.api.mvc.BodyParsers
+import play.api.http.HeaderNames.AUTHORIZATION
+import play.api.http.Status.{OK, UNAUTHORIZED}
+import play.api.mvc.{BodyParsers, PlayBodyParsers, RequestHeader, Results}
 import play.api.mvc.Results.Unauthorized
+import play.api.test.FakeRequest
 import play.api.test.Helpers.{contentAsString, status}
 
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -37,7 +39,8 @@ class SymmetricallySignedAtlassianHostUserActionSpec
     new SymmetricallySignedAtlassianHostUserAction(
       parser,
       jwtActionRefiner,
-      symmetricJwtAuthenticationProvider)
+      symmetricJwtAuthenticationProvider,
+      app.materializer)
 
   "SymmetricallySignedSymmetricallySignedAtlassianHostUserActionRefiner" when {
 
@@ -324,6 +327,95 @@ class SymmetricallySignedAtlassianHostUserActionSpec
   }
 
   "SymmetricallySignedAtlassianHostUserAction" when {
+
+    "handling a request" should {
+
+      implicit val rawJwtNoShrink: Shrink[RawJwt] = Shrink.shrinkAny
+      val parse = app.injector.instanceOf[PlayBodyParsers]
+
+      def echoAction(probe: BodyProbe) =
+        atlassianHostUserAction
+          .authenticateWith(ContextQshProvider)
+          .async(probe.parser) { request =>
+            Future.successful(
+              Results.Ok(s"${request.hostUser.host.clientKey}:${request.body}")
+            )
+          }
+
+      "reject a request without JWT without reading its body" in {
+        val probe = new BodyProbe("payload", parse)
+        val header: RequestHeader = FakeRequest("POST", "/webhook")
+
+        val result =
+          echoAction(probe)(header).run(probe.body)(app.materializer)
+
+        status(result) mustBe UNAUTHORIZED
+        probe.wasParserInvoked mustBe false
+        probe.wasBodyRead mustBe false
+      }
+
+      "reject a request with an invalid JWT without reading its body" in {
+        forAll(atlassianHostGen, alphaStr) { (host, subject) =>
+          forAll(
+            signedSymmetricJwtStringGen(
+              host.sharedSecret,
+              Seq(
+                "iss" -> host.clientKey,
+                "sub" -> subject,
+                "qsh" -> ContextQshProvider.qsh
+              )
+            )
+          ) { jwt =>
+            (hostRepository
+              .findByClientKey(_: ClientKey))
+              .expects(host.clientKey)
+              .returning(Future.successful(None))
+
+            val probe = new BodyProbe("payload", parse)
+            val header: RequestHeader = FakeRequest("POST", "/webhook")
+              .withHeaders(AUTHORIZATION -> s"JWT $jwt")
+
+            val result =
+              echoAction(probe)(header).run(probe.body)(app.materializer)
+
+            status(result) mustBe UNAUTHORIZED
+            probe.wasParserInvoked mustBe false
+            probe.wasBodyRead mustBe false
+          }
+        }
+      }
+
+      "authenticate a request once and pass its parsed body to the action" in {
+        forAll(atlassianHostGen, alphaStr) { (host, subject) =>
+          forAll(
+            signedSymmetricJwtStringGen(
+              host.sharedSecret,
+              Seq(
+                "iss" -> host.clientKey,
+                "sub" -> subject,
+                "qsh" -> ContextQshProvider.qsh
+              )
+            )
+          ) { jwt =>
+            (hostRepository
+              .findByClientKey(_: ClientKey))
+              .expects(host.clientKey)
+              .returning(Future.successful(Some(host)))
+              .once()
+
+            val probe = new BodyProbe("payload", parse)
+            val header: RequestHeader = FakeRequest("POST", "/webhook")
+              .withHeaders(AUTHORIZATION -> s"JWT $jwt")
+
+            val result =
+              echoAction(probe)(header).run(probe.body)(app.materializer)
+
+            status(result) mustBe OK
+            contentAsString(result) mustBe s"${host.clientKey}:payload"
+          }
+        }
+      }
+    }
 
     "importing Implicits object members" should {
 

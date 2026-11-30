@@ -3,12 +3,14 @@ package io.toolsplus.atlassian.connect.play.actions.symmetric
 import cats.implicits._
 import io.toolsplus.atlassian.connect.play.actions.{
   AtlassianHostUserRequest,
+  HeaderAuthenticatedActionBuilder,
   JwtActionRefiner,
   JwtRequest
 }
 import io.toolsplus.atlassian.connect.play.api.models.AtlassianHostUser
 import io.toolsplus.atlassian.connect.play.auth.jwt._
 import io.toolsplus.atlassian.connect.play.auth.jwt.symmetric.SymmetricJwtAuthenticationProvider
+import org.apache.pekko.stream.Materializer
 import play.api.mvc.Results.Unauthorized
 import play.api.mvc._
 
@@ -46,12 +48,18 @@ case class SymmetricallySignedAtlassianHostUserActionRefiner(
 class SymmetricallySignedAtlassianHostUserAction @Inject() (
     bodyParser: BodyParsers.Default,
     jwtActionRefiner: JwtActionRefiner,
-    symmetricJwtAuthenticationProvider: SymmetricJwtAuthenticationProvider
+    symmetricJwtAuthenticationProvider: SymmetricJwtAuthenticationProvider,
+    materializer: Materializer
 )(implicit executionCtx: ExecutionContext) {
 
   /** Creates an action builder that validates symmetrically signed JWT
     * requests. Callers must specify how the query string hash claim should be
     * verified.
+    *
+    * The JWT is validated before the request body is parsed, so requests that
+    * fail validation are rejected without reading their body. This only holds
+    * if the returned builder is the outermost one, see
+    * [[HeaderAuthenticatedActionBuilder]].
     *
     * @param qshProvider
     *   Query string hash provider that specifies what kind of QSH the qsh claim
@@ -62,18 +70,31 @@ class SymmetricallySignedAtlassianHostUserAction @Inject() (
   def authenticateWith(
       qshProvider: QshProvider
   ): ActionBuilder[ConnectAtlassianHostUserRequest, AnyContent] =
-    new ActionBuilder[ConnectAtlassianHostUserRequest, AnyContent] {
-      override val parser: BodyParsers.Default = bodyParser
-      override val executionContext: ExecutionContext = executionCtx
-      override def invokeBlock[A](
-          request: Request[A],
-          block: ConnectAtlassianHostUserRequest[A] => Future[Result]
-      ): Future[Result] = {
-        (jwtActionRefiner andThen SymmetricallySignedAtlassianHostUserActionRefiner(
-          symmetricJwtAuthenticationProvider,
-          qshProvider
-        )).invokeBlock(request, block)
-      }
+    new HeaderAuthenticatedActionBuilder[ConnectAtlassianHostUserRequest](
+      bodyParser,
+      materializer,
+      executionCtx
+    ) {
+      private val refiner = SymmetricallySignedAtlassianHostUserActionRefiner(
+        symmetricJwtAuthenticationProvider,
+        qshProvider
+      )
+
+      override protected def authenticate(
+          request: Request[Unit]
+      ): Future[Either[Result, ConnectAtlassianHostUserRequest[Unit]]] =
+        jwtActionRefiner.refine(request).flatMap {
+          case Left(result)      => Future.successful(Left(result))
+          case Right(jwtRequest) => refiner.refine(jwtRequest)
+        }
+
+      override protected def withBody[A](
+          authenticated: ConnectAtlassianHostUserRequest[Unit],
+          request: Request[A]
+      ): ConnectAtlassianHostUserRequest[A] =
+        authenticated.copy(request =
+          authenticated.request.copy(request = request)
+        )
     }
 
   object Implicits {
