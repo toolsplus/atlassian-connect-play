@@ -3,10 +3,12 @@ package io.toolsplus.atlassian.connect.play.actions.asymmetric
 import cats.implicits._
 import io.toolsplus.atlassian.connect.play.actions.{
   ForgeRemoteActionRefiner,
-  ForgeRemoteRequest
+  ForgeRemoteRequest,
+  HeaderAuthenticatedActionBuilder
 }
 import io.toolsplus.atlassian.connect.play.auth.frc.ForgeRemoteContext
 import io.toolsplus.atlassian.connect.play.auth.frc.jwt.ForgeRemoteJwtAuthenticationProvider
+import org.apache.pekko.stream.Materializer
 import play.api.mvc.Results.Unauthorized
 import play.api.mvc.{
   ActionBuilder,
@@ -42,25 +44,37 @@ case class ForgeRemoteSignedForgeRemoteContextActionRefiner(
 class ForgeRemoteSignedForgeRemoteContextAction @Inject()(
     bodyParser: BodyParsers.Default,
     forgeRemoteActionRefiner: ForgeRemoteActionRefiner,
-    authenticationProvider: ForgeRemoteJwtAuthenticationProvider)(
-    implicit executionCtx: ExecutionContext) {
+    authenticationProvider: ForgeRemoteJwtAuthenticationProvider,
+    materializer: Materializer)(implicit executionCtx: ExecutionContext) {
+
+  private val refiner = ForgeRemoteSignedForgeRemoteContextActionRefiner(
+    authenticationProvider)
 
   /**
     * Creates an action builder that validates requests signed by Forge Remote Compute.
     *
+    * The Forge Invocation Token is validated before the request body is parsed, so requests that
+    * fail validation are rejected without reading their body. This only holds if the returned
+    * builder is the outermost one, see [[HeaderAuthenticatedActionBuilder]].
+    *
     * @return Play action for Forge Remote Compute requests
     */
   def authenticate: ActionBuilder[ForgeRemoteContextRequest, AnyContent] =
-    new ActionBuilder[ForgeRemoteContextRequest, AnyContent] {
-      override val parser: BodyParsers.Default = bodyParser
-      override val executionContext: ExecutionContext = executionCtx
-      override def invokeBlock[A](
-          request: Request[A],
-          block: ForgeRemoteContextRequest[A] => Future[Result])
-        : Future[Result] = {
-        (forgeRemoteActionRefiner andThen ForgeRemoteSignedForgeRemoteContextActionRefiner(
-          authenticationProvider))
-          .invokeBlock(request, block)
-      }
+    new HeaderAuthenticatedActionBuilder[ForgeRemoteContextRequest](
+      bodyParser,
+      materializer,
+      executionCtx) {
+      override protected def authenticate(request: Request[Unit])
+        : Future[Either[Result, ForgeRemoteContextRequest[Unit]]] =
+        forgeRemoteActionRefiner.refine(request).flatMap {
+          case Left(result)              => Future.successful(Left(result))
+          case Right(forgeRemoteRequest) => refiner.refine(forgeRemoteRequest)
+        }
+
+      override protected def withBody[A](
+          authenticated: ForgeRemoteContextRequest[Unit],
+          request: Request[A]): ForgeRemoteContextRequest[A] =
+        authenticated.copy(
+          request = authenticated.request.copy(request = request))
     }
 }

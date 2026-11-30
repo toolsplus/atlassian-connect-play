@@ -1,7 +1,11 @@
 package io.toolsplus.atlassian.connect.play.actions.asymmetric
 
 import io.toolsplus.atlassian.connect.play.TestSpec
-import io.toolsplus.atlassian.connect.play.actions.ForgeRemoteRequest
+import io.toolsplus.atlassian.connect.play.actions.{
+  BodyProbe,
+  ForgeRemoteActionRefiner,
+  ForgeRemoteRequest
+}
 import io.toolsplus.atlassian.connect.play.auth.frc.jwt.{
   App,
   Environment,
@@ -22,13 +26,15 @@ import io.toolsplus.atlassian.jwt.generators.util.JwtTestHelper
 import org.scalatest.EitherValues
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import play.api.Configuration
-import play.api.http.Status.UNAUTHORIZED
+import play.api.http.Status.{OK, UNAUTHORIZED}
+import play.api.mvc.{BodyParsers, PlayBodyParsers, RequestHeader, Results}
 import play.api.test.FakeRequest
 import play.api.test.Helpers.{contentAsString, status}
 
 import java.security.interfaces.RSAPublicKey
 import java.security.{KeyPair, PrivateKey}
 import scala.concurrent.ExecutionContext.Implicits.global
+import scala.concurrent.Future
 
 class ForgeRemoteSignedForgeRemoteContextActionSpec
     extends TestSpec
@@ -163,4 +169,95 @@ class ForgeRemoteSignedForgeRemoteContextActionSpec
     }
   }
 
+  "ForgeRemoteSignedForgeRemoteContextAction" when {
+
+    "handling a request" should {
+
+      val action = new ForgeRemoteSignedForgeRemoteContextAction(
+        app.injector.instanceOf[BodyParsers.Default],
+        new ForgeRemoteActionRefiner(),
+        authenticationProvider,
+        app.materializer
+      )
+
+      "reject a request without Forge Remote credentials without reading its body" in {
+        val probe =
+          new BodyProbe("payload", app.injector.instanceOf[PlayBodyParsers])
+        val header: RequestHeader = FakeRequest("POST", "/forge/remote")
+
+        val result = action
+          .authenticate(probe.parser) { _ =>
+            Results.Ok
+          }(header)
+          .run(probe.body)(app.materializer)
+
+        status(result) mustBe UNAUTHORIZED
+        probe.wasParserInvoked mustBe false
+        probe.wasBodyRead mustBe false
+      }
+
+      def forgeRemoteRequest(invocationToken: String): RequestHeader =
+        FakeRequest("POST", "/forge/remote").withHeaders(
+          "Authorization" -> s"Bearer $invocationToken",
+          "x-b3-traceid" -> "fake-trace-id",
+          "x-b3-spanid" -> "fake-span-id"
+        )
+
+      "reject a request with an invalid Forge Invocation Token without reading its body" in {
+        val anotherKeyPair = JwtTestHelper.generateKeyPair()
+        forAll(
+          forgeInvocationTokenGen(
+            fakeForgeInvocationContext,
+            keyId,
+            anotherKeyPair.getPrivate
+          )
+        ) { invocationToken =>
+          (mockForgeJWSVerificationKeySelector.selectJWSKeys _)
+            .expects(*, fakeForgeInvocationContext)
+            .returning(java.util.List.of(publicKey))
+
+          val probe =
+            new BodyProbe("payload", app.injector.instanceOf[PlayBodyParsers])
+
+          val result = action
+            .authenticate(probe.parser) { _ =>
+              Results.Ok
+            }(forgeRemoteRequest(invocationToken))
+            .run(probe.body)(app.materializer)
+
+          status(result) mustBe UNAUTHORIZED
+          probe.wasParserInvoked mustBe false
+          probe.wasBodyRead mustBe false
+        }
+      }
+
+      "authenticate a request once and pass its parsed body to the action" in {
+        forAll(
+          forgeInvocationTokenGen(fakeForgeInvocationContext, keyId, privateKey)
+        ) { invocationToken =>
+          (mockForgeJWSVerificationKeySelector.selectJWSKeys _)
+            .expects(*, fakeForgeInvocationContext)
+            .returning(java.util.List.of(publicKey))
+            .once()
+
+          val probe =
+            new BodyProbe("payload", app.injector.instanceOf[PlayBodyParsers])
+
+          val result = action
+            .authenticate
+            .async(probe.parser) { request =>
+              Future.successful(
+                Results.Ok(
+                  s"${request.context.invocationContext.app.installationId}:${request.body}"
+                )
+              )
+            }(forgeRemoteRequest(invocationToken))
+            .run(probe.body)(app.materializer)
+
+          status(result) mustBe OK
+          contentAsString(result) mustBe "fake-installation-id:payload"
+        }
+      }
+    }
+  }
 }

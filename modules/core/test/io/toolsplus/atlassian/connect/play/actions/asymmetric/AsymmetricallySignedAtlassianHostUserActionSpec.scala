@@ -1,7 +1,7 @@
 package io.toolsplus.atlassian.connect.play.actions.asymmetric
 
 import io.toolsplus.atlassian.connect.play.TestSpec
-import io.toolsplus.atlassian.connect.play.actions.{JwtActionRefiner, JwtRequest}
+import io.toolsplus.atlassian.connect.play.actions.{BodyProbe, JwtActionRefiner, JwtRequest}
 import io.toolsplus.atlassian.connect.play.api.models.DefaultAtlassianHostUser
 import io.toolsplus.atlassian.connect.play.api.models.Predefined.ClientKey
 import io.toolsplus.atlassian.connect.play.api.repositories.AtlassianHostRepository
@@ -18,7 +18,8 @@ import org.scalatest.EitherValues
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import play.api.Configuration
 import play.api.http.Status.UNAUTHORIZED
-import play.api.mvc.BodyParsers
+import play.api.mvc.{BodyParsers, PlayBodyParsers, RequestHeader, Results}
+import play.api.test.FakeRequest
 import play.api.test.Helpers.{contentAsString, status}
 
 import java.security.interfaces.RSAPublicKey
@@ -273,5 +274,52 @@ class AsymmetricallySignedAtlassianHostUserActionSpec
     }
   }
 
+  "AsymmetricallySignedAtlassianHostUserAction" when {
+
+    "handling a request" should {
+
+      val action = new AsymmetricallySignedAtlassianHostUserAction(
+        parser,
+        jwtActionRefiner,
+        asymmetricJwtAuthenticationProvider,
+        app.materializer
+      )
+
+      "reject a request without JWT without reading its body" in {
+        val probe =
+          new BodyProbe("payload", app.injector.instanceOf[PlayBodyParsers])
+        val header: RequestHeader = FakeRequest("POST", "/installed")
+
+        val result = action
+          .authenticateWith(CanonicalHttpRequestQshProvider)(probe.parser) {
+            _ =>
+              Results.Ok
+          }(header)
+          .run(probe.body)(app.materializer)
+
+        status(result) mustBe UNAUTHORIZED
+        probe.wasParserInvoked mustBe false
+        probe.wasBodyRead mustBe false
+      }
+
+      "reject a request with an invalid JWT without reading its body" in {
+        val probe =
+          new BodyProbe("payload", app.injector.instanceOf[PlayBodyParsers])
+        val header: RequestHeader = FakeRequest("POST", "/installed")
+          .withHeaders("Authorization" -> "JWT not.a.jwt")
+
+        val result = action
+          .authenticateWith(CanonicalHttpRequestQshProvider)(probe.parser) {
+            _ =>
+              Results.Ok
+          }(header)
+          .run(probe.body)(app.materializer)
+
+        status(result) mustBe UNAUTHORIZED
+        probe.wasParserInvoked mustBe false
+        probe.wasBodyRead mustBe false
+      }
+    }
+  }
 
 }
