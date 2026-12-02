@@ -64,6 +64,7 @@ class AsymmetricJwtAuthenticationProvider @Inject()(
     Option(jwt.jwsObject.getHeader.getKeyID) match {
       case Some(keyId) => Right(keyId)
       case None =>
+        logger.error("Missing key id (kid) in token header")
         Left(JwtBadCredentialsError("Missing key id (kid) in token header"))
     }
 

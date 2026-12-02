@@ -35,7 +35,7 @@ case class AsymmetricallySignedAtlassianHostUserActionRefiner(
     jwtAuthenticationProvider
       .authenticate(request.credentials, expectedQsh)
       .map(MaybeAtlassianHostUserRequest(_, request))
-      .leftMap(e => Unauthorized(s"JWT validation failed: ${e.getMessage}"))
+      .leftMap(_ => Unauthorized("JWT validation failed"))
       .value
   }
 }

@@ -139,7 +139,7 @@ class SymmetricallySignedAtlassianHostUserActionSpec
                     .refine(jwtRequest)
 
                 status(result.map(_.left.value)) mustBe UNAUTHORIZED
-                contentAsString(result.map(_.left.value)) startsWith "JWT validation failed"
+                contentAsString(result.map(_.left.value)) mustBe "JWT validation failed"
             }
         }
       }
@@ -163,10 +163,7 @@ class SymmetricallySignedAtlassianHostUserActionSpec
                 val result = await {
                   refiner.refine(jwtRequest)
                 }
-
-                val expectedMessage =
-                  s"JWT validation failed: Could not find an installed host for the provided client key: ${host.clientKey}"
-                result.left.value mustBe Unauthorized(expectedMessage)
+                result.left.value mustBe Unauthorized("JWT validation failed")
             }
         }
       }
@@ -186,9 +183,7 @@ class SymmetricallySignedAtlassianHostUserActionSpec
               val result = await {
                 refiner.refine(jwtRequest)
               }
-              val expectedMessage =
-                s"JWT validation failed: ${invalidCredentials.rawJwt}"
-              result.left.value mustBe Unauthorized(expectedMessage)
+              result.left.value mustBe Unauthorized("JWT validation failed")
             }
         }
       }
@@ -290,7 +285,7 @@ class SymmetricallySignedAtlassianHostUserActionSpec
                   .refine(jwtRequest)
 
               status(result.map(_.left.value)) mustBe UNAUTHORIZED
-              contentAsString(result.map(_.left.value)) startsWith "JWT validation failed"
+              contentAsString(result.map(_.left.value)) mustBe "JWT validation failed"
             }
         }
       }
@@ -316,10 +311,7 @@ class SymmetricallySignedAtlassianHostUserActionSpec
               val result = await {
                 refiner.refine(jwtRequest)
               }
-
-              val expectedMessage =
-                s"JWT validation failed: Could not find an installed host for the provided client key: ${host.clientKey}"
-              result.left.value mustBe Unauthorized(expectedMessage)
+              result.left.value mustBe Unauthorized("JWT validation failed")
             }
         }
       }

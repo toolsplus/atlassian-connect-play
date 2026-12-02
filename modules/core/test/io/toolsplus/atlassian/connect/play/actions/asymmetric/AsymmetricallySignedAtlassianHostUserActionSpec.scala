@@ -155,7 +155,7 @@ class AsymmetricallySignedAtlassianHostUserActionSpec
                   .refine(jwtRequest)
 
               status(result.map(_.left.value)) mustBe UNAUTHORIZED
-              contentAsString(result.map(_.left.value)) startsWith "JWT validation failed"
+              contentAsString(result.map(_.left.value)) mustBe "JWT validation failed"
             }
         }
       }
@@ -267,7 +267,7 @@ class AsymmetricallySignedAtlassianHostUserActionSpec
                   .refine(jwtRequest)
 
               status(result.map(_.left.value)) mustBe UNAUTHORIZED
-              contentAsString(result.map(_.left.value)) startsWith "JWT validation failed"
+              contentAsString(result.map(_.left.value)) mustBe "JWT validation failed"
             }
         }
       }
