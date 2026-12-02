@@ -42,7 +42,7 @@ case class ForgeRemoteSignedForgeRemoteContextActionRefiner(
           case _: VerificationKeysUnavailableError =>
             ServiceUnavailable(
               "Forge Invocation Token verification keys are temporarily unavailable")
-          case e => Unauthorized(s"JWT validation failed: ${e.getMessage}")
+          case _ => Unauthorized("JWT validation failed")
         })
   }
 }

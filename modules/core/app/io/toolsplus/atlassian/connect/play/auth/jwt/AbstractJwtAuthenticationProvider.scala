@@ -36,6 +36,7 @@ abstract class AbstractJwtAuthenticationProvider[F[_]](
     Option(jwt.claims.getIssuer) match {
       case Some(clientKeyClaim) => Right(clientKeyClaim)
       case None =>
+        logger.error("Failed to extract client key due to missing issuer claim")
         Left(
           JwtBadCredentialsError(
             "Failed to extract client key due to missing issuer claim")

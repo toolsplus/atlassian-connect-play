@@ -164,7 +164,7 @@ class ForgeRemoteSignedForgeRemoteContextActionSpec
           status(result.map(_.left.value)) mustBe UNAUTHORIZED
           contentAsString(
             result.map(_.left.value)
-          ) startsWith "JWT validation failed"
+          ) mustBe "JWT validation failed"
         }
       }
     }
