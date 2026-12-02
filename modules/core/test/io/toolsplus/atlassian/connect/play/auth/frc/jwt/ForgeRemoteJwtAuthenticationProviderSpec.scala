@@ -2,7 +2,14 @@ package io.toolsplus.atlassian.connect.play.auth.frc.jwt
 
 import io.toolsplus.atlassian.connect.play.TestSpec
 import io.toolsplus.atlassian.connect.play.auth.frc.{ForgeRemoteContext, ForgeRemoteCredentials}
-import io.toolsplus.atlassian.connect.play.auth.jwt.InvalidJwtError
+import com.nimbusds.jose.jwk.source.{
+  JWKSetUnavailableException,
+  RateLimitReachedException
+}
+import io.toolsplus.atlassian.connect.play.auth.jwt.{
+  InvalidJwtError,
+  VerificationKeysUnavailableError
+}
 import io.toolsplus.atlassian.connect.play.models.AtlassianForgeProperties
 import io.toolsplus.atlassian.jwt.api.Predef.RawJwt
 import io.toolsplus.atlassian.jwt.generators.util.JwtTestHelper
@@ -222,6 +229,28 @@ class ForgeRemoteJwtAuthenticationProviderSpec
               .authenticate(forgeRemoteCredentials(invocationToken))
 
             result.left.value mustBe a[InvalidJwtError]
+        }
+      }
+
+      "fail with VerificationKeysUnavailableError if the verification keys cannot be fetched" in {
+        implicit val rawJwtNoShrink: Shrink[RawJwt] = Shrink.shrinkAny
+        val keySourceFailures = Seq(
+          new JWKSetUnavailableException("JWK set server unavailable"),
+          new RateLimitReachedException()
+        )
+        keySourceFailures.foreach { keySourceFailure =>
+          forAll(
+            forgeInvocationTokenGen(fakeForgeInvocationContext, keyId, privateKey)
+          ) { invocationToken =>
+            (mockForgeJWSVerificationKeySelector.selectJWSKeys _)
+              .expects(*, fakeForgeInvocationContext)
+              .throwing(keySourceFailure)
+
+            val result = authenticationProvider
+              .authenticate(forgeRemoteCredentials(invocationToken))
+
+            result.left.value mustBe a[VerificationKeysUnavailableError]
+          }
         }
       }
 
