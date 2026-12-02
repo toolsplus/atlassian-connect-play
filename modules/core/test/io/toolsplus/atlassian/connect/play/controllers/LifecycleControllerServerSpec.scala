@@ -156,7 +156,7 @@ class LifecycleControllerServerSpec
           CanonicalPlayHttpRequest(FakeRequest("POST", "/installed"))
         )
       )
-    ).sample.get
+    ).retryUntil(_ => true).sample.get
 
   def resetCounters(): Unit = {
     keyFetches.set(0)

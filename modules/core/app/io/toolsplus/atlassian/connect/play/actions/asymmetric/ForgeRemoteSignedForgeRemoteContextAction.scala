@@ -8,8 +8,9 @@ import io.toolsplus.atlassian.connect.play.actions.{
 }
 import io.toolsplus.atlassian.connect.play.auth.frc.ForgeRemoteContext
 import io.toolsplus.atlassian.connect.play.auth.frc.jwt.ForgeRemoteJwtAuthenticationProvider
+import io.toolsplus.atlassian.connect.play.auth.jwt.VerificationKeysUnavailableError
 import org.apache.pekko.stream.Materializer
-import play.api.mvc.Results.Unauthorized
+import play.api.mvc.Results.{ServiceUnavailable, Unauthorized}
 import play.api.mvc.{
   ActionBuilder,
   ActionRefiner,
@@ -37,7 +38,12 @@ case class ForgeRemoteSignedForgeRemoteContextActionRefiner(
       authenticationProvider
         .authenticate(request.credentials)
         .map(ForgeRemoteContextRequest(_, request))
-        .leftMap(e => Unauthorized(s"JWT validation failed: ${e.getMessage}")))
+        .leftMap {
+          case _: VerificationKeysUnavailableError =>
+            ServiceUnavailable(
+              "Forge Invocation Token verification keys are temporarily unavailable")
+          case e => Unauthorized(s"JWT validation failed: ${e.getMessage}")
+        })
   }
 }
 

@@ -1,5 +1,6 @@
 package io.toolsplus.atlassian.connect.play.actions.asymmetric
 
+import com.nimbusds.jose.jwk.source.JWKSetUnavailableException
 import io.toolsplus.atlassian.connect.play.TestSpec
 import io.toolsplus.atlassian.connect.play.actions.{
   BodyProbe,
@@ -26,7 +27,7 @@ import io.toolsplus.atlassian.jwt.generators.util.JwtTestHelper
 import org.scalatest.EitherValues
 import org.scalatestplus.play.guice.GuiceOneAppPerSuite
 import play.api.Configuration
-import play.api.http.Status.{OK, UNAUTHORIZED}
+import play.api.http.Status.{OK, SERVICE_UNAVAILABLE, UNAUTHORIZED}
 import play.api.mvc.{BodyParsers, PlayBodyParsers, RequestHeader, Results}
 import play.api.test.FakeRequest
 import play.api.test.Helpers.{contentAsString, status}
@@ -226,6 +227,29 @@ class ForgeRemoteSignedForgeRemoteContextActionSpec
             .run(probe.body)(app.materializer)
 
           status(result) mustBe UNAUTHORIZED
+          probe.wasParserInvoked mustBe false
+          probe.wasBodyRead mustBe false
+        }
+      }
+
+      "respond with 503 without reading its body if the verification keys are unavailable" in {
+        forAll(
+          forgeInvocationTokenGen(fakeForgeInvocationContext, keyId, privateKey)
+        ) { invocationToken =>
+          (mockForgeJWSVerificationKeySelector.selectJWSKeys _)
+            .expects(*, fakeForgeInvocationContext)
+            .throwing(new JWKSetUnavailableException("JWK set server unavailable"))
+
+          val probe =
+            new BodyProbe("payload", app.injector.instanceOf[PlayBodyParsers])
+
+          val result = action
+            .authenticate(probe.parser) { _ =>
+              Results.Ok
+            }(forgeRemoteRequest(invocationToken))
+            .run(probe.body)(app.materializer)
+
+          status(result) mustBe SERVICE_UNAVAILABLE
           probe.wasParserInvoked mustBe false
           probe.wasBodyRead mustBe false
         }

@@ -1,6 +1,7 @@
 package io.toolsplus.atlassian.connect.play.auth.frc.jwt
 
 import cats.implicits._
+import com.nimbusds.jose.KeySourceException
 import io.circe.generic.auto._
 import com.nimbusds.jwt.JWTClaimsSet
 import io.circe.parser.decode
@@ -10,7 +11,8 @@ import io.toolsplus.atlassian.connect.play.auth.frc.{
 }
 import io.toolsplus.atlassian.connect.play.auth.jwt.{
   InvalidJwtError,
-  JwtAuthenticationError
+  JwtAuthenticationError,
+  VerificationKeysUnavailableError
 }
 import io.toolsplus.atlassian.connect.play.models.AtlassianForgeProperties
 import io.toolsplus.atlassian.jwt.{Jwt, JwtParser}
@@ -80,8 +82,13 @@ class ForgeRemoteJwtAuthenticationProvider @Inject() (
       fitProcessor
         .process(credentials.forgeInvocationToken, invocationContext)
     ) match {
-      case Success(claimSet) => Right(claimSet)
-      case Failure(e)        =>
+      case Success(claimSet)              => Right(claimSet)
+      case Failure(e: KeySourceException) =>
+        logger.error(
+          s"Failed to obtain the keys to verify the Forge Invocation Token: $e"
+        )
+        Left(VerificationKeysUnavailableError(e.getMessage))
+      case Failure(e) =>
         logger.error(
           s"Reading and validating of Forge Invocation Token failed: $e"
         )
