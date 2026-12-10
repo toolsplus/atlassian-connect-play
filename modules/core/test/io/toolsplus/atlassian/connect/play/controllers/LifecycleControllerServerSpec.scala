@@ -120,8 +120,7 @@ class LifecycleControllerServerSpec
               appProperties,
               StubPublicKeyProvider,
               StubHostRepository
-            ),
-            app.materializer
+            )
           ),
           appProperties,
           global

@@ -39,8 +39,7 @@ class SymmetricallySignedAtlassianHostUserActionSpec
     new SymmetricallySignedAtlassianHostUserAction(
       parser,
       jwtActionRefiner,
-      symmetricJwtAuthenticationProvider,
-      app.materializer)
+      symmetricJwtAuthenticationProvider)
 
   "SymmetricallySignedSymmetricallySignedAtlassianHostUserActionRefiner" when {
 

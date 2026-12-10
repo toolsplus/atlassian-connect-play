@@ -1,12 +1,13 @@
 package io.toolsplus.atlassian.connect.play.actions
 
-import org.apache.pekko.stream.Materializer
+import org.apache.pekko.stream.scaladsl.{Flow, Keep, Sink, Source}
 import org.apache.pekko.util.ByteString
 import play.api.libs.streams.Accumulator
 import play.api.libs.typedmap.TypedKey
 import play.api.mvc._
 
 import scala.concurrent.{ExecutionContext, Future}
+import scala.util.control.NonFatal
 
 /** Action builder that authenticates a request from its header before the body
   * parser reads the request body.
@@ -34,11 +35,11 @@ import scala.concurrent.{ExecutionContext, Future}
   * `thisBuilder.andThen(other)`, to authenticate before the body is read. Action
   * functions chained after it still run after the body has been parsed.
   *
+  * The request body is held back, unread, until authentication completes,
+  * however long that takes.
+  *
   * @param parser
   *   Default body parser of this action builder
-  * @param materializer
-  *   Materializer used to wait for the authentication result before the body
-  *   is consumed
   * @param executionContext
   *   Execution context of this action builder
   * @tparam R
@@ -46,7 +47,6 @@ import scala.concurrent.{ExecutionContext, Future}
   */
 abstract class HeaderAuthenticatedActionBuilder[R[_]](
     override val parser: BodyParser[AnyContent],
-    materializer: Materializer,
     override val executionContext: ExecutionContext
 )
     extends ActionBuilder[R, AnyContent] {
@@ -92,16 +92,42 @@ abstract class HeaderAuthenticatedActionBuilder[R[_]](
 
       override def apply(
           header: RequestHeader
-      ): Accumulator[ByteString, Result] =
-        Accumulator.flatten(
-          authenticate(header.withBody(())).map {
-            case Left(result) =>
-              Accumulator.done(result)
-            case Right(authenticated) =>
-              action(header.addAttr(authenticatedRequestKey, authenticated))
-          }(executionContext)
-        )(materializer)
+      ): Accumulator[ByteString, Result] = {
+        implicit val ec: ExecutionContext = executionContext
+
+        val accumulator: Future[Accumulator[ByteString, Result]] =
+          authenticate(header.withBody(()))
+            .map {
+              case Left(result) =>
+                Accumulator.done(result)
+              case Right(authenticated) =>
+                action(header.addAttr(authenticatedRequestKey, authenticated))
+            }
+
+        Accumulator(holdBodyUntilAvailable(accumulator))
+      }
     }
+
+  /** Holds back the body until the accumulator is available, then runs the
+    * body into it.
+    */
+  private def holdBodyUntilAvailable(
+      accumulator: Future[Accumulator[ByteString, Result]]
+  )(implicit ec: ExecutionContext): Sink[ByteString, Future[Result]] = {
+    def toFlow(ready: Accumulator[ByteString, Result]) =
+      Flow.fromSinkAndSourceCoupledMat(
+        ready.toSink,
+        Source.never[Nothing]
+      )(Keep.left)
+
+    val flow = accumulator.map(toFlow).recover { case NonFatal(e) =>
+      toFlow(Accumulator.done(Future.failed[Result](e)))
+    }
+    Flow
+      .futureFlow(flow)
+      .toMat(Sink.ignore)(Keep.left)
+      .mapMaterializedValue(_.flatten)
+  }
 
   override def invokeBlock[A](
       request: Request[A],

@@ -9,7 +9,6 @@ import io.toolsplus.atlassian.connect.play.actions.{
 import io.toolsplus.atlassian.connect.play.auth.frc.ForgeRemoteContext
 import io.toolsplus.atlassian.connect.play.auth.frc.jwt.ForgeRemoteJwtAuthenticationProvider
 import io.toolsplus.atlassian.connect.play.auth.jwt.VerificationKeysUnavailableError
-import org.apache.pekko.stream.Materializer
 import play.api.mvc.Results.{ServiceUnavailable, Unauthorized}
 import play.api.mvc.{
   ActionBuilder,
@@ -50,8 +49,7 @@ case class ForgeRemoteSignedForgeRemoteContextActionRefiner(
 class ForgeRemoteSignedForgeRemoteContextAction @Inject()(
     bodyParser: BodyParsers.Default,
     forgeRemoteActionRefiner: ForgeRemoteActionRefiner,
-    authenticationProvider: ForgeRemoteJwtAuthenticationProvider,
-    materializer: Materializer)(implicit executionCtx: ExecutionContext) {
+    authenticationProvider: ForgeRemoteJwtAuthenticationProvider)(implicit executionCtx: ExecutionContext) {
 
   private val refiner = ForgeRemoteSignedForgeRemoteContextActionRefiner(
     authenticationProvider)
@@ -68,7 +66,6 @@ class ForgeRemoteSignedForgeRemoteContextAction @Inject()(
   def authenticate: ActionBuilder[ForgeRemoteContextRequest, AnyContent] =
     new HeaderAuthenticatedActionBuilder[ForgeRemoteContextRequest](
       bodyParser,
-      materializer,
       executionCtx) {
       override protected def authenticate(request: Request[Unit])
         : Future[Either[Result, ForgeRemoteContextRequest[Unit]]] =
