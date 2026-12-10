@@ -9,7 +9,6 @@ import io.toolsplus.atlassian.connect.play.actions.{
 import io.toolsplus.atlassian.connect.play.api.models.AtlassianHostUser
 import io.toolsplus.atlassian.connect.play.auth.jwt._
 import io.toolsplus.atlassian.connect.play.auth.jwt.asymmetric.AsymmetricJwtAuthenticationProvider
-import org.apache.pekko.stream.Materializer
 import play.api.mvc.Results.Unauthorized
 import play.api.mvc._
 
@@ -43,8 +42,7 @@ case class AsymmetricallySignedAtlassianHostUserActionRefiner(
 class AsymmetricallySignedAtlassianHostUserAction @Inject()(
     bodyParser: BodyParsers.Default,
     jwtActionRefiner: JwtActionRefiner,
-    asymmetricJwtAuthenticationProvider: AsymmetricJwtAuthenticationProvider,
-    materializer: Materializer)(implicit executionCtx: ExecutionContext) {
+    asymmetricJwtAuthenticationProvider: AsymmetricJwtAuthenticationProvider)(implicit executionCtx: ExecutionContext) {
 
   /**
     * Creates an action builder that validates asymmetrically signed JWT requests. Callers must specify
@@ -61,7 +59,6 @@ class AsymmetricallySignedAtlassianHostUserAction @Inject()(
     : ActionBuilder[MaybeAtlassianHostUserRequest, AnyContent] =
     new HeaderAuthenticatedActionBuilder[MaybeAtlassianHostUserRequest](
       bodyParser,
-      materializer,
       executionCtx) {
       private val refiner = AsymmetricallySignedAtlassianHostUserActionRefiner(
         asymmetricJwtAuthenticationProvider,

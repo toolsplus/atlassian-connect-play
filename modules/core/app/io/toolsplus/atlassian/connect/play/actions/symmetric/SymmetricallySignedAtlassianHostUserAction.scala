@@ -10,7 +10,6 @@ import io.toolsplus.atlassian.connect.play.actions.{
 import io.toolsplus.atlassian.connect.play.api.models.AtlassianHostUser
 import io.toolsplus.atlassian.connect.play.auth.jwt._
 import io.toolsplus.atlassian.connect.play.auth.jwt.symmetric.SymmetricJwtAuthenticationProvider
-import org.apache.pekko.stream.Materializer
 import play.api.mvc.Results.Unauthorized
 import play.api.mvc._
 
@@ -48,8 +47,7 @@ case class SymmetricallySignedAtlassianHostUserActionRefiner(
 class SymmetricallySignedAtlassianHostUserAction @Inject() (
     bodyParser: BodyParsers.Default,
     jwtActionRefiner: JwtActionRefiner,
-    symmetricJwtAuthenticationProvider: SymmetricJwtAuthenticationProvider,
-    materializer: Materializer
+    symmetricJwtAuthenticationProvider: SymmetricJwtAuthenticationProvider
 )(implicit executionCtx: ExecutionContext) {
 
   /** Creates an action builder that validates symmetrically signed JWT
@@ -72,7 +70,6 @@ class SymmetricallySignedAtlassianHostUserAction @Inject() (
   ): ActionBuilder[ConnectAtlassianHostUserRequest, AnyContent] =
     new HeaderAuthenticatedActionBuilder[ConnectAtlassianHostUserRequest](
       bodyParser,
-      materializer,
       executionCtx
     ) {
       private val refiner = SymmetricallySignedAtlassianHostUserActionRefiner(

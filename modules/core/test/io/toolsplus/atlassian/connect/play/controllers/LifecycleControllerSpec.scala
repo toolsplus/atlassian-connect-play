@@ -64,8 +64,7 @@ class LifecycleControllerSpec extends TestSpec with GuiceOneAppPerSuite {
         appProperties,
         publicKeyProvider,
         hostRepository
-      ),
-      app.materializer
+      )
     ),
     appProperties,
     global

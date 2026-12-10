@@ -177,8 +177,7 @@ class ForgeRemoteSignedForgeRemoteContextActionSpec
       val action = new ForgeRemoteSignedForgeRemoteContextAction(
         app.injector.instanceOf[BodyParsers.Default],
         new ForgeRemoteActionRefiner(),
-        authenticationProvider,
-        app.materializer
+        authenticationProvider
       )
 
       "reject a request without Forge Remote credentials without reading its body" in {

@@ -281,8 +281,7 @@ class AsymmetricallySignedAtlassianHostUserActionSpec
       val action = new AsymmetricallySignedAtlassianHostUserAction(
         parser,
         jwtActionRefiner,
-        asymmetricJwtAuthenticationProvider,
-        app.materializer
+        asymmetricJwtAuthenticationProvider
       )
 
       "reject a request without JWT without reading its body" in {
